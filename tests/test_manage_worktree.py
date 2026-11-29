@@ -1523,6 +1523,11 @@ def test_dev_swarm_skill_artifacts_token_isolation_and_init_integration(tmp_path
         "mktemp -d /tmp/agy-wt-helper.XXXXXX",
         "git reflog",
         "commit-rev-k-p<r>",
+        "coder-k-df<d>",
+        "reviewer-k-df<d>",
+        "r<k>d<d>-p<pass>-<role>",
+        "[defect-found]",
+        "non-Gemini",
     ):
         assert required_binding in adapter_text, f"Missing adapter binding: {required_binding!r}"
 
@@ -1530,15 +1535,25 @@ def test_dev_swarm_skill_artifacts_token_isolation_and_init_integration(tmp_path
     algo_text = (core_dir / "algorithm.md").read_text(encoding="utf-8")
     assert '--repo "<REPO_ROOT>"' in algo_text
     assert "<CORE_REVIEW_DIR>" in algo_text
-    assert "3 rounds" in algo_text and "4 fix cycles" in algo_text
-    assert "2 disputed items" in algo_text and "[hygiene-fix-needed]" in algo_text
+    assert "3 rounds" in algo_text
+    assert "disagree on the same finding across **2 rounds**" in algo_text
+    assert "4 review cycles" in algo_text
+    assert "[hygiene-fix-needed]" in algo_text and "[defect-found]" in algo_text
+    assert "git status --porcelain -uall" in algo_text
+    assert "Fast In-Scope Gate" in algo_text and "Broad Regression Gate" in algo_text
+    assert "Out-of-Scope Notes" in algo_text
     assert 'HANDOFF(SEAM_REVIEWER, "[fixed]"' in algo_text
 
     pc_text = (core_dir / "personas" / "planner-critic.md").read_text(encoding="utf-8")
     assert "3 `Planner` <-> `Critic` rounds" in pc_text and "post-escalation" in pc_text
+    assert "No Hacks / Workarounds Around Repo Bugs" in pc_text
 
     cr_text = (core_dir / "personas" / "coder-reviewer.md").read_text(encoding="utf-8")
-    assert "Multi-Coder Seam Reviewer" in cr_text and "4 review cycles" in cr_text
+    assert "Multi-Coder Seam Reviewer" in cr_text
+    assert "disagree on the same finding across **2 rounds**" in cr_text
+    assert "4 review cycles" in cr_text
+    assert "Fast In-Scope Gate" in cr_text and "Broad Regression Gate" in cr_text
+    assert "git status --porcelain -uall" in cr_text and "Out-of-Scope Notes" in cr_text
     assert "### Context Collection" in cr_text
     assert cr_text.index("### Context Collection") < cr_text.index(
         "1. **Pass 1 — Right-Sized Multi-Agent `/review` Gate"
@@ -1548,6 +1563,23 @@ def test_dev_swarm_skill_artifacts_token_isolation_and_init_integration(tmp_path
 
     cc_text = (core_dir / "personas" / "cleanroom-commit.md").read_text(encoding="utf-8")
     assert "git reflog" in cc_text and "mktemp /tmp/commit-msg.XXXXXX" in cc_text
+    assert "[hygiene-fix-needed]" in cc_text and "[defect-found]" in cc_text
+    assert "git status --porcelain -uall" in cc_text and "git status --short" not in cc_text
+
+    for harness in ("agy", "claude", "codex"):
+        h_text = (REAL_REPO / "harnesses" / harness / "dev-swarm" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "[hygiene-fix-needed]",
+            "[defect-found]",
+            "git status --porcelain -uall",
+            "coder-k-df<d>",
+            "reviewer-k-df<d>",
+        ):
+            assert marker in h_text, f"Missing {marker!r} in harnesses/{harness}/dev-swarm/SKILL.md"
+        if harness in ("claude", "codex"):
+            assert "sequential wave" in h_text
 
     # Canonical dereferenced core paths resolve relative markdown links cleanly under normpath
     link_re = re.compile(r"\[[^\]]+\]\((\.\.?/[^)#?]+)\)")
@@ -1565,7 +1597,8 @@ def test_dev_swarm_skill_artifacts_token_isolation_and_init_integration(tmp_path
         (
             "model_or_harness_word",
             re.compile(
-                r"\b(?:carbon|neon|opus|xhigh|flash(?:_lite)?|antigravity)\b",
+                r"\b(?:carbon|neon|opus|xhigh|flash(?:_lite)?|antigravity"
+                r"|fable|haiku|gpt-6-astra|gpt-6-sol|fork_context)\b",
                 re.IGNORECASE,
             ),
         ),

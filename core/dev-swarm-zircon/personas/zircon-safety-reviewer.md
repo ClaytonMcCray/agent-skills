@@ -32,7 +32,7 @@ Read the git diff (`git diff HEAD`, checking `git status -s` as well since newly
 
 A safer alternative existing is **not** a finding at this phase. Note it in one line under cleanup-phase notes only if it is cheap and non-obvious. Every finding must cite `rs path:line` and the corresponding C++ location. Label inferences and keep confidence honest.
 
-## Final Report (Under 500 Words, No Preamble)
+## Final Report (Concise — Target <= 500 Words, Never Omit Real UB or Surface Findings, No Preamble)
 
 Deliver via `HANDOFF(LEAD, "[done]", report)` using the concrete handoff binding from your startup brief:
 

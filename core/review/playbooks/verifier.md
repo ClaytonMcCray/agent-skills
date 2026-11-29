@@ -19,11 +19,12 @@ For each candidate finding (`SECURITY`, `SAFETY / UB`, `ADVERSARIAL`, `CORRECTNE
 
 ### 2. Enforce Diff-Scope & Threat-Model Proportionality (CRITICAL)
 Actively filter specialist overreach before it reaches the human or triggers unnecessary coding churn:
-- **Strip Untouched Pre-Existing Code from Actionable Findings**: If a finding targets **untouched lines/functions** that this diff **did not introduce, break, newly expose to untrusted input, or worsen**:
+- **Enforce Three-Bucket Scope (Strip Bucket 2 Unrelated Pre-Existing Code)**: If a finding targets **untouched lines/functions** that this diff **did not introduce, break, newly expose to untrusted input, call/rely on in a broken way, or collide with**:
   - Remove it from actionable findings (it **must never** trigger `Request Changes` or `[MUST-FIX]`).
-  - Keep at most 1–3 severe (`HIGH`/`CRITICAL`) pre-existing discoveries in a brief non-blocking **Out-of-Scope Notes (Follow-Up Candidates)** section at the end; drop minor pre-existing nits completely.
+  - Keep at most 1–3 severe (`HIGH`/`CRITICAL`) pre-existing discoveries as one-line bullets in a brief non-blocking **Out-of-Scope Notes (Follow-Up Candidates)** section at the end; drop minor pre-existing nits completely.
+- **Anti-Dismissal Guard (Protect Root-Cause & Called-Helper Fixes)**: **NEVER** strip or downgrade as "untouched code" **(a)** a finding flagging a Bucket-1(d) workaround, alias, suppression, or contortion in the diff or requiring a minimal root-cause fix to a colliding repo-owned lint rule, contract test, audit script, or helper, or **(b)** a Bucket-1(c) pre-existing bug in a directly called helper that leaves the diff broken—even when that minimal root-cause fix lives in a repo file not yet modified by the diff. Allow a local workaround only for documented Bucket 3 external third-party, compiler/toolchain, or OS constraints outside repo ownership.
 - **Dismiss Local-CLI Ghost Threats & Trim Over-Engineered Fixes**:
-  - Dismiss "attacks" where a local developer CLI/script's user attacks their own UID/shell via local `--path` flags, trusted `$HOME` symlinks/FIFOs, or mixed-case `.git` self-sabotage.
+  - Dismiss "attacks" where a local developer CLI/script's user attacks their own UID/shell via local `--path` flags, trusted `$HOME` symlinks/FIFOs, or mixed-case `.git` self-sabotage—**except NEVER dismiss** accidental destructive-cleanup data loss (e.g., recursive delete traversing symlinks out of a temp/backup dir or unguarded cleanup wiping user files) or vulnerabilities in local tools parsing untrusted third-party inputs (PR diffs, untrusted cloned repos, `.ipynb`, external archives).
   - If a specialist proposed a 200-line custom RFC parser or kernel `dir_fd`/`O_NOFOLLOW` fortress for a simple check, **rewrite the recommended fix** down to a clean, idiomatic, proportional 5–20 line solution.
 
 ### 3. Synthesize Cross-Domain Compound Bugs

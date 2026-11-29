@@ -691,8 +691,47 @@ def test_dev_swarm_zircon_skill_artifacts_token_isolation_and_adapter_contract()
         "commit-writer-k-p<r>",
         "dev_swarm_zircon_decisions.md",
         "$PROMPTS/state.md",
+        "zircon-coder-k-df<d>",
+        "z-{parity,safety}-k-d<d>-p<r>",
+        "[hygiene-fix-needed]",
+        "[defect-found]",
+        "non-Gemini",
+        "PARITY",
+        "SAME-SURFACE",
     ):
         assert required_binding in adapter_text, f"Missing adapter binding: {required_binding!r}"
+
+    # Verify Zircon core Stage 5 gate/re-review, Stage 6 convergence/escalations, and playbooks
+    algo_text = (core_dir / "algorithm.md").read_text(encoding="utf-8")
+    assert "distinct review/judgment tier" in algo_text and "shared-tier review" in algo_text
+    assert "independent build + clippy + targeted" in algo_text
+    assert "Zero Review-Bypass Rule" in algo_text
+    assert "`PARITY` + `SAME-SURFACE`" in algo_text
+    assert "[hygiene-fix-needed]" in algo_text and "[defect-found]" in algo_text
+
+    zc_text = (core_dir / "personas" / "zircon-coder.md").read_text(encoding="utf-8")
+    zp_text = (core_dir / "personas" / "zircon-parity-reviewer.md").read_text(encoding="utf-8")
+    zs_text = (core_dir / "personas" / "zircon-safety-reviewer.md").read_text(encoding="utf-8")
+    assert "Target <= 400 Words" in zc_text
+    assert "Target <= 700 Words" in zp_text
+    assert "Target <= 500 Words" in zs_text
+
+    for harness in ("agy", "claude", "codex"):
+        h_text = (REAL_REPO / "harnesses" / harness / "dev-swarm-zircon" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "[hygiene-fix-needed]",
+            "[defect-found]",
+            "zircon-coder-k-df<d>",
+            "z-{parity,safety}-k-d<d>-p<r>",
+            "git reset -q HEAD -- <unit-files>",
+            "PARITY",
+            "SAME-SURFACE",
+        ):
+            assert marker in h_text, (
+                f"Missing {marker!r} in harnesses/{harness}/dev-swarm-zircon/SKILL.md"
+            )
 
     # Verify optional Stage 6 Commit-Reviewer is pinned to CARBON_HIGH, never NEON_XHIGH.
     assert "`commit-rev-k` (`CARBON_HIGH`)" in adapter_text
@@ -718,7 +757,8 @@ def test_dev_swarm_zircon_skill_artifacts_token_isolation_and_adapter_contract()
         (
             "model_or_harness_word",
             re.compile(
-                r"\b(?:carbon|neon|opus|xhigh|flash(?:_lite)?|antigravity)\b",
+                r"\b(?:carbon|neon|opus|xhigh|flash(?:_lite)?|antigravity"
+                r"|fable|haiku|gpt-6-astra|gpt-6-sol|fork_context)\b",
                 re.IGNORECASE,
             ),
         ),

@@ -12,7 +12,7 @@ Treat **any** Undefined Behavior (UB), memory corruption, Rust soundness hole (s
    - **C / C++**: Read both `.h`/`.hpp` declarations and `.cc`/`.cpp` definitions, base/derived classes, constructors/destructors/move operators, and call sites holding returned references, pointers, `std::span`s, or `std::string_view`s.
 2. **Prove Before Alarming, Stay In-Scope & Avoid Lock Contention**:
    - Check enclosing invariants before raising false alarms (e.g., verify whether `NonNull::dangling()` and bounds clamping already make `len == 0` sound!).
-   - Only report safety defects **introduced, exposed, or worsened by this diff** as actionable findings; note any severe pre-existing UB in untouched functions briefly under **Out-of-Scope Notes (Non-Blocking)**.
+   - Follow the **Three-Bucket Scope** rule: report as actionable findings safety defects **(a)** introduced in added/modified lines, **(b)** directly caused, exposed, or worsened by this diff, **(c)** pre-existing in unsound/broken helpers directly called and relied upon by this diff (minimal surgical fix + test), or **(d)** `#[allow(...)]`/`// NOLINT`/cast/wrapper hacks masking a buggy repo-owned check instead of fixing the root cause minimally (allowing documented Bucket 3 workarounds only for external third-party/compiler/OS constraints). Note severe pre-existing UB in unrelated untouched functions briefly under **Out-of-Scope Notes (Non-Blocking)**.
    - Never edit workspace files and do **not** run full `cargo test` / CMake builds inside parallel review passes (preventing workspace build-lock contention).
 
 ---
@@ -67,4 +67,4 @@ Deliver your report via `HANDOFF(CALLER, "[done]", report)`:
 1. **In-Scope Safety Findings** (`[CRITICAL | HIGH | MEDIUM | LOW] [SAFETY / UB]`):
    - Exact `path/to/file:Lstart-Lend`, violated language/module invariant, step-by-step UB/race/leak trigger, and safe fix.
 2. **Verified Sound Surfaces**: 1–4 concise bullets noting `unsafe`/C++/FFI/concurrency blocks in the diff confirmed sound and why.
-3. **Out-of-Scope Notes (Non-Blocking, Optional)**: Max 1–2 lines for severe pre-existing UB in untouched code; omit if none.
+3. **Out-of-Scope Notes (Non-Blocking, Optional)**: Max 1–3 one-line bullets for severe (`HIGH`/`CRITICAL`) pre-existing UB in untouched code; omit if none.

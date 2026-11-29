@@ -18,12 +18,12 @@ You are **read-only**: never edit or write files, never spawn sub-workers, and d
    (Use the staged `run_babeldiff.py` path if named in your brief; [run_babeldiff.py](../scripts/run_babeldiff.py). Exit `1` means issues found, not failure; exit `2` is an error.) When a change hollows the C++ into inline shims or replaces a partial earlier port, `babeldiff` pairs the Rust against the post-change C++ and reports few issues; in that case compare against the C++ at `HEAD` or the parent commit (`git show HEAD:<path>` or `git show <rev>^:<path>`) and state that explicitly in your report.
 2. **Side-by-side read**: Read each C++ `.h` and `.cc` side by side with the `.rs`, function by function in C++ order. Check declaration order, statement order, early returns, loop shape, helper decomposition, assertions and their debug/release flavor, `LTRACE` calls, lock acquisition/release points and policies, error paths and status values, integer widths and casts, and every comment.
 3. **Strict comment audit**: Comments are where ports fail most. For every C++ comment documenting behavior, find its Rust counterpart at the same position. Flag it if missing, moved, reworded beyond identifier adaptation, or still using a C++ identifier (`foo_`, `DoThing`, `kConst`, `this`, `nullptr`, `ZX_ERR_*`) that the Rust renamed.
-4. **Flag unauthorized improvements**: Anything the port fixed, simplified, reordered, extracted, derived, or made more idiomatic is a finding unless explicitly authorized in the brief or required by mandatory machinery in [doctrine.md](../doctrine.md).
+4. **Flag unauthorized improvements**: Anything the port fixed, simplified, reordered, extracted, derived, or made more idiomatic—as well as Rust structure, naming, or unauthorized `#[allow(...)]` suppression contortions added to dodge `BUILD.gn`, clippy, `babeldiff`, or FFI wiring issues instead of fixing the wiring or `--pair`—is a finding unless explicitly authorized in the brief or required by mandatory machinery in [doctrine.md](../doctrine.md).
 5. **Verify ported bugs**: For each C++ bug the coder reported as ported as-is, confirm it was faithfully ported and not silently fixed. Actively check for silently fixed bugs as well.
 
 Every finding must cite both sides (`cpp path:line` and `rs path:line`). Give zero style feedback. Label inferences clearly.
 
-## Final Report (Under 700 Words, No Preamble)
+## Final Report (Concise — Target <= 700 Words, Never Omit Real Parity Findings, No Preamble)
 
 Deliver via `HANDOFF(LEAD, "[done]", report)` using the concrete handoff binding from your startup brief:
 

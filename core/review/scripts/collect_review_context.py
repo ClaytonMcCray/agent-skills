@@ -1064,25 +1064,34 @@ def _write_single_untracked_preview(
     out_fh: BinaryIO,
     repo_root_res: Path,
     rel_path: str,
-) -> int:
-    """Stream up to 1,000 bounded-length lines of a non-binary untracked regular file."""
+) -> tuple[int, int]:
+    """Stream up to 1,000 bounded-length lines and count total lines of an untracked file."""
     fh = _open_confined_regular_file(repo_root_res, rel_path)
     if fh is None:
-        return 0
+        return (0, 0)
     lines_written = 0
+    content_lines = 0
+    eof_reached = False
+    hit_nul = False
     with fh:
         probe = fh.read(_BINARY_PROBE_BYTES)
         if b"\x00" in probe:
-            return 0
-        fh.seek(0)
+            return (0, 0)
 
         header = f"\n=== UNTRACKED NEW FILE: {_display_path(rel_path)} ===\n".encode()
         out_fh.write(header)
         lines_written += 2
+        if not probe:
+            return (lines_written, 0)
+        fh.seek(0)
 
         for lineno in range(1, _MAX_UNTRACKED_LINES + 1):
             head = fh.readline(_MAX_PREVIEW_LINE_BYTES + 2)
-            if not head or b"\x00" in head:
+            if not head:
+                eof_reached = True
+                break
+            if b"\x00" in head:
+                hit_nul = True
                 break
 
             truncated = False
@@ -1102,6 +1111,7 @@ def _write_single_untracked_preview(
                 while True:
                     drain = fh.readline(_HAZARD_CHUNK_BYTES)
                     if not drain:
+                        eof_reached = True
                         break
                     saw_more = True
                     if b"\x00" in drain:
@@ -1110,6 +1120,7 @@ def _write_single_untracked_preview(
                     if drain.endswith(b"\n"):
                         break
                 if saw_nul:
+                    hit_nul = True
                     break
                 if saw_more or len(head.rstrip(b"\r\n")) > _MAX_PREVIEW_LINE_BYTES:
                     truncated = True
@@ -1130,8 +1141,25 @@ def _write_single_untracked_preview(
                 text_line += " ... [truncated]"
             out_fh.write(f"{lineno:6d}\t{text_line}\n".encode())
             lines_written += 1
+            content_lines += 1
 
-    return lines_written
+        if hit_nul:
+            return (lines_written, 0)
+
+        if not eof_reached:
+            last_byte = b"\n"
+            while True:
+                chunk = fh.read(_HAZARD_CHUNK_BYTES)
+                if not chunk:
+                    break
+                if b"\x00" in chunk:
+                    return (lines_written, 0)
+                content_lines += chunk.count(b"\n")
+                last_byte = chunk[-1:]
+            if last_byte != b"\n":
+                content_lines += 1
+
+    return (lines_written, content_lines)
 
 
 def _write_diff_and_untracked_previews(
@@ -1139,15 +1167,20 @@ def _write_diff_and_untracked_previews(
     git_diff_bytes: bytes,
     repo_root_res: Path,
     untracked_paths: Sequence[str],
-) -> int:
+) -> tuple[int, int]:
     """Write diff.patch by streaming git diff bytes followed by bounded untracked previews."""
     total_lines = git_diff_bytes.count(b"\n")
+    untracked_added_lines = 0
     with diff_path.open("wb") as out_fh:
         if git_diff_bytes:
             out_fh.write(git_diff_bytes)
-        for rel_path in untracked_paths:
-            total_lines += _write_single_untracked_preview(out_fh, repo_root_res, rel_path)
-    return total_lines
+        for rel_path in dict.fromkeys(untracked_paths):
+            preview_lines, added_lines = _write_single_untracked_preview(
+                out_fh, repo_root_res, rel_path
+            )
+            total_lines += preview_lines
+            untracked_added_lines += added_lines
+    return (total_lines, untracked_added_lines)
 
 
 def _format_hazard_snippet(raw_snippet: bytes) -> str:
@@ -1632,13 +1665,14 @@ def _write_git_bundle(
         )
     _write_lines(out_dir / "repo_files.txt", repo_inventory)
 
-    diff_lines = _write_diff_and_untracked_previews(
+    diff_lines, untracked_added_lines = _write_diff_and_untracked_previews(
         out_dir / "diff.patch",
         git_diff_bytes,
         repo_root_res,
         untracked_to_inline,
     )
     diff_analysis = _analyze_diff_bytes(git_diff_bytes)
+    total_added_lines = diff_analysis.added_lines + untracked_added_lines
 
     scan = _scan_files_for_languages_and_hazards(
         repo_root_res,
@@ -1663,7 +1697,7 @@ def _write_git_bundle(
         f"CHANGED_FILES_COUNT={len(changed_files)}",
         (
             f"DIFF_PATCH_LINES={diff_lines} "
-            f"(+{diff_analysis.added_lines} / -{diff_analysis.removed_lines})"
+            f"(+{total_added_lines} / -{diff_analysis.removed_lines})"
         ),
         f"HAS_CPP={1 if scan.has_cpp else 0}",
         f"HAS_RUST={1 if scan.has_rust else 0}",

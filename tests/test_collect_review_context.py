@@ -1070,6 +1070,7 @@ def test_option_injection_symlinks_fifo_binary_truncation_control_chars_and_asci
     assert "caf\u00e9.py" in (sdir / "changed_files.txt").read_text(encoding="utf-8")
     assert "bad\\nHAS_RUST_UNSAFE=0\\x1b[31m\\u202e\\u2028.txt" in summary_out
     assert "\x1b[" not in summary_out
+    assert "(+1054 / -2)" in kv["DIFF_PATCH_LINES"]
     # Late `unsafe` past 8 KiB + NUL in `late_unsafe.rs` is still caught by bounded hazard scanner
     assert kv["HAS_RUST_UNSAFE"] == "1"
 
@@ -1088,6 +1089,82 @@ def test_option_injection_symlinks_fifo_binary_truncation_control_chars_and_asci
     )
     assert proc_ascii.returncode == 0, proc_ascii.stderr
     assert "IS_GIT_REPO=1" in proc_ascii.stdout
+
+
+def test_untracked_added_lines_large_tiering_no_trailing_newline_late_nul_and_staged_exclusion(
+    tmp_path: Path,
+) -> None:
+    # 1. Untracked-only repo: 0B, non-trailing-LF, exact 1000-line boundary, >2500 Large tiering
+    untracked_repo = _init_git_repo(tmp_path / "untracked_repo")
+    (untracked_repo / "empty.txt").write_bytes(b"")
+    (untracked_repo / "no_nl.py").write_bytes(b"x = 1")
+    (untracked_repo / "two_no_nl.py").write_bytes(b"a\nb")
+    (untracked_repo / "exact_1000_no_nl.txt").write_bytes(
+        "".join(f"line-{i}\n" for i in range(1, 1000)).encode("utf-8") + b"line-1000"
+    )
+    (untracked_repo / "exact_1000_nl.txt").write_bytes(
+        "".join(f"nl-{i}\n" for i in range(1, 1001)).encode("utf-8")
+    )
+    (untracked_repo / "huge_2600.py").write_bytes(
+        "".join(f"x_{i} = {i}\n" for i in range(1, 2600)).encode("utf-8") + b"x_2600 = 2600"
+    )
+
+    sdir, kv, _ = _run_ok(["--repo", str(untracked_repo)], tmp_path=tmp_path)
+    assert "(+4603 / -0)" in kv["DIFF_PATCH_LINES"]
+    diff_bytes = (sdir / "diff.patch").read_bytes()
+    assert int(kv["DIFF_PATCH_LINES"].split()[0]) == diff_bytes.count(b"\n")
+    diff_text = diff_bytes.decode("utf-8")
+    assert "  1000\tline-1000\n" in diff_text
+    assert "  1000\tnl-1000\n" in diff_text
+    assert "  1000\tx_1000 = 1000\n" in diff_text
+    assert "  1001\tx_1001 = 1001\n" not in diff_text
+
+    # Duplicate pathspecs (CLI and direct helper call) must not double-count or double-inline
+    _, kv_dup, _ = _run_ok(
+        ["--repo", str(untracked_repo), "--working", "--", "huge_2600.py", "huge_2600.py"],
+        tmp_path=tmp_path,
+    )
+    assert "(+2600 / -0)" in kv_dup["DIFF_PATCH_LINES"]
+    dup_patch = tmp_path / "dup.patch"
+    dup_preview_lines, dup_added_lines = crc._write_diff_and_untracked_previews(
+        dup_patch,
+        b"",
+        untracked_repo.resolve(),
+        ["huge_2600.py", "huge_2600.py"],
+    )
+    assert (dup_preview_lines, dup_added_lines) == (1002, 2600)
+
+    # 2. Late NUL past both 8,192-byte probe and 1,000-line preview cap contributes +0 added lines
+    late_nul_repo = _init_git_repo(tmp_path / "late_nul_repo")
+    (late_nul_repo / "late_1200.txt").write_bytes(
+        "".join(f"row-{i:04d}\n" for i in range(1, 1200)).encode("utf-8")
+        + b"row-1200\x00binary\n"
+        + b"row-1201\n"
+    )
+    sdir_nul, kv_nul, _ = _run_ok(["--repo", str(late_nul_repo)], tmp_path=tmp_path)
+    assert "(+0 / -0)" in kv_nul["DIFF_PATCH_LINES"]
+    nul_diff_bytes = (sdir_nul / "diff.patch").read_bytes()
+    assert int(kv_nul["DIFF_PATCH_LINES"].split()[0]) == nul_diff_bytes.count(b"\n")
+    nul_diff_text = nul_diff_bytes.decode("utf-8")
+    assert "  1000\trow-1000\n" in nul_diff_text
+    assert "  1001\t" not in nul_diff_text
+
+    # 3. --staged mode excludes untracked files from added_lines and diff.patch
+    staged_repo = _init_git_repo(tmp_path / "staged_repo")
+    (staged_repo / "tracked.py").write_text("base = 0\n", encoding="utf-8")
+    _commit_all(staged_repo, "init")
+    (staged_repo / "tracked.py").write_text("base = 0\na = 1\nb = 2\nc = 3\n", encoding="utf-8")
+    _git(staged_repo, "add", "tracked.py")
+    (staged_repo / "untracked_50.py").write_text(
+        "".join(f"u_{i} = {i}\n" for i in range(50)),
+        encoding="utf-8",
+    )
+    sdir_staged, kv_staged, _ = _run_ok(
+        ["--repo", str(staged_repo), "--staged"],
+        tmp_path=tmp_path,
+    )
+    assert "(+3 / -0)" in kv_staged["DIFF_PATCH_LINES"]
+    assert "untracked_50.py" not in (sdir_staged / "diff.patch").read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -1213,6 +1290,11 @@ def test_review_skill_artifacts_token_isolation_and_adapter_contract() -> None:
         ("CARBON_HIGH", re.compile(r"\bCARBON_HIGH\b")),
         ("NEON_XHIGH", re.compile(r"\bNEON_XHIGH\b")),
         ("flash_lite", re.compile(r"\bflash_lite\b")),
+        ("fable", re.compile(r"\bfable\b", re.IGNORECASE)),
+        ("haiku", re.compile(r"\bhaiku\b", re.IGNORECASE)),
+        ("gpt-6-astra", re.compile(r"\bgpt-6-astra\b", re.IGNORECASE)),
+        ("gpt-6-sol", re.compile(r"\bgpt-6-sol\b", re.IGNORECASE)),
+        ("fork_context", re.compile(r"\bfork_context\b")),
         ("at_coordinator", re.compile(re.escape(at_coord))),
     )
 
@@ -1232,13 +1314,41 @@ def test_review_skill_artifacts_token_isolation_and_adapter_contract() -> None:
     # Verify scope, threat-model calibration, cross-model, and systems-boundary invariants
     algo_text = (core_dir / "algorithm.md").read_text(encoding="utf-8")
     assert "Out-of-Scope Notes" in algo_text
+    assert "Three-Bucket" in algo_text and "Root-Cause Over Workaround" in algo_text
+    assert "Anti-Anchoring" in algo_text and "Anti-Anchoring" in adapter_text
+    assert "Approve with Changes" in algo_text and "Request Changes / Block" in algo_text
+    assert "Bucket-1(d)" in algo_text
     assert "Small Diff" in algo_text and "Standard Diff" in algo_text and "Large Diff" in algo_text
     assert "Direct Delta Check" in algo_text and "No Goalpost-Moving" in algo_text
     assert "Cross-Model Review Guarantee" in algo_text
     assert "Small diffs" in adapter_text and "Cross-model review guarantee" in adapter_text
+
+    cor_text = (core_dir / "playbooks" / "correctness-style.md").read_text(encoding="utf-8")
+    assert "Workarounds & Hacks Masking Repo Bugs" in cor_text
+    assert "up to 3 one-line bullets" in cor_text and "1–3 one-line bullets" in cor_text
+    assert "in 1 line" not in cor_text
+
     sec_adv_text = (core_dir / "playbooks" / "security-adversarial.md").read_text(encoding="utf-8")
     assert "Local Developer CLI" in sec_adv_text and "Proportional" in sec_adv_text
     assert "IPC/RPC" in sec_adv_text and "double-fetch" in sec_adv_text
+    assert "destructive-cleanup" in sec_adv_text
+    assert "up to 3 one-line bullets" in sec_adv_text and "1–3 one-line bullets" in sec_adv_text
+    assert "in 1 bullet" not in sec_adv_text
+
+    safety_text = (core_dir / "playbooks" / "safety-cpp-rust.md").read_text(encoding="utf-8")
+    assert "1–3 one-line bullets" in safety_text and "Max 1–2 lines" not in safety_text
+
+    verifier_text = (core_dir / "playbooks" / "verifier.md").read_text(encoding="utf-8")
+    assert "Anti-Dismissal Guard" in verifier_text
+    assert "destructive-cleanup" in verifier_text
+    assert "1–3" in verifier_text
+
+    for harness in ("agy", "claude", "codex"):
+        h_text = (REAL_REPO / "harnesses" / harness / "review" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        for marker in ("Anti-Anchoring", "[defect-found]", "git status --porcelain -uall"):
+            assert marker in h_text, f"Missing {marker!r} in harnesses/{harness}/review/SKILL.md"
     for path in scanned_files:
         text = path.read_text(encoding="utf-8").replace("agy-review.", "<TMP_PREFIX>")
         for label, pattern in forbidden_patterns:
